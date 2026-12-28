@@ -1,0 +1,14 @@
+# Secrets
+.env
+
+# Python and tooling
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Large or generated files (the raw recording is over GitHub's 100 MB limit)
+video.mov
+ravi_kasaudhan.zip
+.DS_Store
