@@ -20,6 +20,9 @@ make run                # opens http://127.0.0.1:8000
 
 The keys are read from `.env` by the app on your computer. The page never sees them, and git ignores the file.
 
+No keys yet? Start the app anyway and click **Open an example run**: the real results for the ten companies in
+`examples/`, free to explore.
+
 ## Use it
 
 **1. Add your files.** Drop in the two CSV files, or type company names. The page says what it found in them and

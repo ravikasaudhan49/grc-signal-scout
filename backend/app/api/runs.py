@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.config import Settings
+from app.config import ROOT, Settings
 from app.context import Clients, RunContext, open_clients
 from app.pipeline.normalise import group_companies
 from app.pipeline.runner import Pipeline
@@ -21,6 +21,7 @@ from app.schemas import Company, CrmAccount, Result
 from app.tracing import RunLog
 
 POLL_SECONDS = 0.3
+EXAMPLE = ROOT / "examples" / "run"  # a real finished run, to look around without keys or cost
 
 
 class AlreadyRunning(Exception):
@@ -118,4 +119,4 @@ class Runs:
     def _folder(self, run_id: str) -> Path:
         """Only ids that are really in the runs folder: an id never becomes a path to somewhere else."""
         folders = {path.parent.name: path.parent for path in self.root.glob("*/run.json")}
-        return folders[run_id]
+        return (folders | {"example": EXAMPLE})[run_id]

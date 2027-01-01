@@ -124,6 +124,15 @@ async def test_a_run_cut_off_by_closing_the_app_is_interrupted(open_app, tmp_pat
     assert (await client.get(f"/api/runs/{run_id}")).json()["status"] == "interrupted"
 
 
+async def test_the_example_run_opens_without_keys(open_app):
+    client = open_app(keys=False)
+    seen = await updates(client, "example")
+    assert sum(len(update["company_ids"]) for update in seen if update["type"] == "result") == 10
+    assert (seen[-1]["type"], seen[-1]["status"]) == ("finished", "done")
+    assert (await client.get("/api/runs/example/results.xlsx")).status_code == 200
+    assert (await client.get("/api/runs")).json()["runs"] == []  # it is not one of your own runs
+
+
 async def test_problems_are_shown_in_words(open_app):
     wrong = await open_app().post("/api/check", json={"companies": "city\nParis"})
     assert wrong.status_code == 400 and "'company name' column" in wrong.json()["error"]

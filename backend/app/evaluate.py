@@ -2,6 +2,7 @@
 
 make evaluate                        # the latest run
 make evaluate RUN=20270101-130000
+make evaluate RUN=example            # the built-in example run
 """
 
 import csv
@@ -13,10 +14,10 @@ from app.config import ROOT
 
 def main() -> None:
     runs = Runs()
-    past = [run["id"] for run in runs.all()]
-    if not past:
+    wanted = sys.argv[1:] or [run["id"] for run in runs.all()]
+    if not wanted:
         sys.exit("There are no runs yet. Start one with the files in examples/ first.")
-    run_id = sys.argv[1] if len(sys.argv) > 1 else past[0]
+    run_id = wanted[0]
     tiers = {c: result.tier for result in runs.results(run_id) for c in result.company_ids}
     names = {company.company_id: company.name for company in runs.companies(run_id)}
     with (ROOT / "examples" / "labels.csv").open(encoding="utf-8", newline="") as file:

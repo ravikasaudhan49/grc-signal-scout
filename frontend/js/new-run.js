@@ -61,6 +61,7 @@ export function newRunView(missingKeys) {
       "An AI agent researches each company on the live web for regulatory, compliance hiring and M&A events " +
         "from the last 12 months. Every finding is checked against its source page.",
     ),
+    el("p", {}, el("a", { href: "#/runs/example" }, "Open an example run"), " to look around. It is free and needs no keys."),
     missingKeys.length > 0 &&
       el(
         "p",
