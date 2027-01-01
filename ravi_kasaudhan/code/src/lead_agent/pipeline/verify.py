@@ -1,94 +1,94 @@
-"""Turns the agent's candidate evidence into claims, in plain code. Nothing the agent says is trusted:
-the page must have been read in this run, the quote must be on it, and the page must name the company.
+"""Checks the agent's evidence in plain code. Nothing the agent says is trusted: the page must have been
+read, the quote must be on it, and the page must name the company.
+
+The agent's record tools run these checks, so the agent hears about a problem while it can still fix it.
 """
 
 from lead_agent.config import Settings
-from lead_agent.pipeline.normalise import normalise_name, plain_words
-from lead_agent.schemas import Claim, ClaimKind, CrmMatch, Entity, Evidence, Page
+from lead_agent.pipeline.normalise import mentions
+from lead_agent.schemas import Claim, ClaimKind, CustomerLink, Evidence, Page
 
 MIN_QUOTE_WORDS = 8
 
 # Typographic characters a model tends to retype differently. One character each, so positions line up.
-PLAIN_CHARACTERS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", " ": " "})
+PLAIN_CHARACTERS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
 
 
 class Rejected(Exception):
-    """A candidate that failed a check. The message says which one."""
+    """Evidence that failed a check. The message says which one; `fix` tells the agent what to do."""
+
+    fix = "Read the page with read_page and copy the quote exactly from it"
+
+
+class PageBlocked(Rejected):
+    fix = "Find another page that reports the same thing and read it"
 
 
 class WrongCompany(Rejected):
-    """The page is about some other company: the claim is not evidence about ours at all."""
+    """The page does not name the company it should be evidence about."""
+
+    fix = "Use a page that names it"
+
+
+class WrongDate(Rejected):
+    fix = "Check when it happened, or leave the date empty"
 
 
 def verify_evidence(
     evidence: Evidence, company_id: str, names: list[str], pages: dict[str, Page], settings: Settings
 ) -> Claim:
     """A SIGNAL, CONTEXT or UNDATED claim, depending only on the event date."""
-    quote = checked_quote(evidence.url, evidence.quote, names, pages)
-    date = evidence.event_date
-    if date is None:
-        kind = ClaimKind.UNDATED
-    elif date > settings.run_date:
-        raise Rejected(f"event date {date} is after the run date")
-    elif date < settings.window_start:
-        kind = ClaimKind.CONTEXT
-    else:
-        kind = ClaimKind.SIGNAL
+    quote = verify_quote(evidence.url, evidence.quote, names, pages)
     return Claim(
         company_id=company_id,
-        kind=kind,
+        kind=kind_of(evidence, settings),
         claim=evidence.summary,
-        event_date=date,
+        event_date=evidence.event_date,
         url=evidence.url,
         quote=quote,
         event_kind=evidence.event_kind,
     )
 
 
-def verify_link(
-    entity: Entity, company_id: str, names: list[str], match: CrmMatch, pages: dict[str, Page]
-) -> Claim:
-    """A LINK claim to a customer account. The page must name both companies. Links have no time window,
-    so a link is kept even when the page does not date it."""
-    link = entity.customer_link
-    if link is None:
-        raise Rejected("no link evidence recorded")
-    account = match.account
-    quote = checked_quote(link.url, link.quote, names, pages)
-    if not mentions(pages[link.url].text, account.account_name):
-        raise Rejected(f"page does not name {account.account_name}")
-    relation = match.relation.value.replace("_", " ")
+def verify_link(link: CustomerLink, company_id: str, names: list[str], pages: dict[str, Page]) -> Claim:
+    """A LINK claim: the page must name both the company and the customer. Links have no time window, so
+    one is kept even when the page does not date it."""
+    quote = verify_quote(link.url, link.quote, names, pages)
+    if not mentions(pages[link.url].text, link.customer):
+        raise WrongCompany(f"page does not name {link.customer}")
     return Claim(
         company_id=company_id,
         kind=ClaimKind.LINK,
-        claim=f"A public source links {names[0]} to our customer {account.account_name} ({relation}).",
+        claim=f"The company is linked to our customer {link.customer}.",
         event_date=link.event_date,
         url=link.url,
         quote=quote,
     )
 
 
-def checked_quote(url: str, quote: str, names: list[str], pages: dict[str, Page]) -> str:
-    """The quote exactly as it appears on the page, after every check that does not involve dates."""
-    found = quote_on_page(url, quote, pages)
-    if not any(mentions(pages[url].text, name) for name in names):
-        raise WrongCompany("page does not name the company")
-    return found
+def kind_of(evidence: Evidence, settings: Settings) -> ClaimKind:
+    day = evidence.event_date
+    if day is None:
+        return ClaimKind.UNDATED
+    if day > settings.run_date:
+        raise WrongDate(f"event date {day} is after today")
+    return ClaimKind.CONTEXT if day < settings.window_start else ClaimKind.SIGNAL
 
 
-def quote_on_page(url: str, quote: str, pages: dict[str, Page]) -> str:
-    """The quote as written on a page read in this run. The agent's tools use this check too,
-    so the agent hears about a bad quote while it can still fix it."""
+def verify_quote(url: str, quote: str, names: list[str], pages: dict[str, Page]) -> str:
+    """The quote exactly as written on its page, after every check that does not involve dates."""
     page = pages.get(url)
     if page is None:
         raise Rejected("page was not read in this run")
     if page.error:
-        raise Rejected(f"page could not be read ({page.error})")
+        raise PageBlocked(f"page could not be read ({page.error})")
     found = find_quote(quote, page.text)
     if found is None:
         raise Rejected("quote is not on the page")
     if len(found.split()) < MIN_QUOTE_WORDS:
         raise Rejected(f"quote is shorter than {MIN_QUOTE_WORDS} words")
+    if not any(mentions(page.text, name) for name in names):
+        raise WrongCompany("page does not name the company")
     return found
 
 
@@ -115,9 +115,3 @@ def flatten(text: str) -> tuple[str, list[int]]:
         chars.append(char)
         positions.append(position)
     return "".join(chars), positions
-
-
-def mentions(text: str, name: str) -> bool:
-    """Whether the text names the company, ignoring case, punctuation and legal suffixes."""
-    words = normalise_name(name)
-    return bool(words) and f" {words} " in f" {plain_words(text)} "

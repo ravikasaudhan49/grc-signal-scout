@@ -1,84 +1,85 @@
-"""The research agent for one company: the LLM picks the next tool, code runs it, until the step is done.
+"""The research agent: the LLM picks the next tool, code runs it, until the step's answer is recorded.
 
-Two steps share one conversation, so what the agent learned about identity (a former name, a parent)
-carries into the signal search. Code decides between the steps whether step 2 runs at all.
+The two steps are separate conversations. Step 2 starts from a few lines on who the company is, written
+by code, so nothing step 1 read is sent again.
 """
 
-from lead_agent.agent.tools import TOOLS, Toolbox
-from lead_agent.clients.llm import LLMClient, ToolResult
-from lead_agent.config import Settings
+from lead_agent.agent.tools import IdentitySearch, IdentityTools, SignalSearch, SignalTools, Toolbox
+from lead_agent.context import RunContext
+from lead_agent.pipeline.normalise import entity_domain
+from lead_agent.pipeline.tiering import STRONG_KINDS
 from lead_agent.prompts import load_prompt
-from lead_agent.schemas import Entity, Evidence
+from lead_agent.schemas import Company, Entity, SignalType
+
+# Run by code before each step, the same for every company, so the basics never depend on the agent.
+# Renames, parents and subsidiaries are how a company links to a customer of ours.
+IDENTITY_QUERIES = [
+    "{name} formerly known as renamed",
+    "{name} parent company subsidiaries acquisitions",
+]
+SIGNAL_QUERIES = {
+    SignalType.REGULATORY: "{name} {country} regulator fine penalty enforcement action",
+    SignalType.HIRING: "{name} appoints chief compliance officer head of risk",
+    SignalType.MA: "{name} acquisition merger acquires",
+}
 
 
-class Researcher:
-    def __init__(self, llm: LLMClient, toolbox: Toolbox, settings: Settings):
-        self.toolbox = toolbox
-        self.settings = settings
-        self.trace = toolbox.trace
-        self.log = toolbox.log
-        system = load_prompt(
-            "system",
-            run_date=settings.run_date,
-            max_searches=settings.max_searches,
-            max_pages=settings.max_pages,
-        )
-        self.chat = llm.new_chat(system, TOOLS)
-        self.pending: list[ToolResult] = []  # results of the last tool calls, sent with the next message
+async def identify(context: RunContext, company: Company, domain_hint: str, toolbox: IdentityTools) -> None:
+    """Step 1. The result is `toolbox.entity`."""
+    searches = [IdentitySearch(query=query.format(name=company.name)) for query in IDENTITY_QUERIES]
+    prompt = load_prompt(
+        "identity",
+        name=company.name,
+        country=company.country,
+        domain_hint=domain_hint,
+        results=await toolbox.search_first(searches),
+    )
+    await run_step(context, prompt, toolbox, context.settings.thinking_identity)
 
-    async def identify(self, name: str, country: str, domain_hint: str | None) -> Entity | None:
-        """Step 1. Code first searches for renames, parents and subsidiaries, and flags any customer
-        of ours that the results name, so a link to a customer is always looked for."""
-        prompt = load_prompt(
-            "identity",
-            name=name,
-            country=country,
-            domain_hint=domain_hint or "none",
-            identity_results=await self.toolbox.identity_searches(name),
-        )
-        await self._run_step("identity", prompt, done_tool="record_entity")
-        return self.toolbox.entity
 
-    async def find_signals(self, name: str, country: str, entity: Entity) -> list[Evidence]:
-        """Step 2: regulatory, hiring and M&A events. Code runs the baseline searches first,
-        so every area is covered however the agent behaves; the agent then digs deeper.
+async def find_signals(context: RunContext, company: Company, entity: Entity, toolbox: SignalTools) -> None:
+    """Step 2. The result is `toolbox.claims`."""
+    domain = entity_domain(entity)
+    name = f"{company.name} ({domain})" if domain else company.name  # tells it from its namesakes
+    searches = [
+        SignalSearch(query=query.format(name=name, country=company.country), area=area)
+        for area, query in SIGNAL_QUERIES.items()
+    ]
+    prompt = load_prompt(
+        "signals",
+        name=company.name,
+        country=company.country,
+        domain=domain or "unknown",
+        former_names=", ".join(entity.former_names) or "none",
+        parent=entity.parent or "none",
+        subsidiaries=", ".join(entity.subsidiaries) or "none",
+        window_start=context.settings.window_start,
+        run_date=context.settings.run_date,
+        strong_kinds=", ".join(STRONG_KINDS),
+        results=await toolbox.search_first(searches),
+    )
+    await run_step(context, prompt, toolbox, context.settings.thinking_signals)
 
-        What step 1 read is dropped from the conversation: the step 2 prompt carries what it found
-        (written by code from record_entity), so step 1's pages are not re-sent with every call."""
-        self.chat.forget_inputs()
-        prompt = load_prompt(
-            "signals",
-            name=name,
-            country=country,
-            domain=entity.official_domain or "unknown",
-            former_names=", ".join(entity.former_names) or "none",
-            parent=entity.parent or "none",
-            subsidiaries=", ".join(entity.subsidiaries) or "none",
-            window_start=self.settings.window_start,
-            run_date=self.settings.run_date,
-            baseline_results=await self.toolbox.baseline_searches(name, country),
-        )
-        await self._run_step("signals", prompt, done_tool="finish")
-        return self.toolbox.evidence
 
-    async def _run_step(self, step: str, prompt: str, done_tool: str) -> None:
-        self.toolbox.step = step
-        self.toolbox.done = False
-        message: str | None = prompt
-        for _ in range(self.settings.max_turns_per_phase):
-            if self.trace.tokens >= self.settings.max_tokens:
-                self.log.write(self.trace.company_id, "stopped", step=step, reason="token budget")
-                return
-            reply = await self.chat.send(message, self.pending)
-            self.trace.input_tokens += reply.input_tokens
-            self.trace.output_tokens += reply.output_tokens
-            self.trace.replayed_seconds += reply.replayed_seconds
-            if reply.text:
-                self.log.write(self.trace.company_id, "agent_says", step=step, text=reply.text[:500])
+async def run_step(context: RunContext, prompt: str, toolbox: Toolbox, thinking: str) -> None:
+    """One conversation, from the prompt until the agent records its answer or hits a limit."""
+    settings, log, trace = context.settings, context.log, toolbox.trace
+    system = load_prompt("system", run_date=settings.run_date)
+    chat = context.clients.llm.new_chat(system, toolbox.tools, thinking)
 
-            self.pending = [ToolResult(call, await self.toolbox.run(call)) for call in reply.tool_calls]
-            if self.toolbox.done:
-                return
-            # The agent stopped calling tools without finishing: remind it once per turn.
-            message = None if reply.tool_calls else load_prompt("continue", done_tool=done_tool)
-        self.log.write(self.trace.company_id, "stopped", step=step, reason="turn limit")
+    text, results = prompt, []
+    for turns_left in reversed(range(settings.max_turns_per_step)):
+        reply = await chat.send(text, results)
+        trace.add_reply(reply)
+        if reply.text:
+            log.write(trace.company_id, "agent_says", text=reply.text[:500])
+
+        results = await toolbox.run(reply.tool_calls)
+        if toolbox.done:
+            return
+        if trace.tokens >= settings.max_tokens:
+            break
+        text = ""
+        if not results or turns_left == 1:  # it stopped calling tools, or must record its answer now
+            text = load_prompt("continue", turns_left=turns_left, record_tool=toolbox.record_tool)
+    log.write(trace.company_id, "stopped", reason="turn or token limit")

@@ -1,5 +1,8 @@
 # CLAUDE.md: NAVEX Lead Research Agent (take-home)
 
+> **Branch `optimization` (2027-01-01):** section 13 describes this branch and wins wherever it differs from
+> sections 4 to 9. The submitted version is on `main` and the tag `submitted-2026-12-11`.
+
 Read this whole file before writing any code. It holds every decision already made.
 The original brief and input files are in `data/` (BRIEF.md, companies.csv, crm_accounts.csv,
 results_template.xlsx). If anything here conflicts with BRIEF.md, BRIEF.md wins: tell me about the conflict.
@@ -384,3 +387,65 @@ v1-vs-v2 comparison must mention any difference caused by the agent choosing dif
   4. evaluate.py, then the v2 fix
   5. DESIGN.md draft (<= 300 words) and README
 - Decided: Gemini (`gemini-3.8-flash` by default) + Tavily. Keys live only in `code/.env` (gitignored).
+
+## 13. Optimization branch (after submission)
+
+Goal: less context, shorter prompts, cleaner and faster code, at most 10 web searches per company. The
+tier rules (section 7) are unchanged, except that a doubtful event date is now questioned (below).
+
+**Limits per company:** 10 searches and 10 page reads, including the ones code runs; step 1 may use at most
+3 of each, so two merged rows still fit in 10. 12 turns and 180 s per step, 250k tokens.
+
+**Context**
+- The two steps are separate conversations. Step 2 starts from facts code writes from `record_entity`, so
+  nothing step 1 read is sent again (replaces `forget_inputs`).
+- A conversation is append-only: text is trimmed before it goes in, never edited after. Gemini bills an
+  unchanged beginning at a tenth of the price (implicit caching), and editing history would break that.
+  `cached_tokens` is tracked and priced.
+- `agent/excerpt.py` cuts a page over 5,000 characters to its opening plus the most relevant paragraphs
+  (signal words, the company's name, a year in the window; in step 1 also customers' names). Quotes are
+  still checked against the full page. Tested on all 64 quotes v1 and v2 recorded: none lost. There is no
+  `offset` any more.
+- Search results already shown are not listed again. Each step gets only its own tools, with slim schemas.
+- There is no `finish` tool: recording the answer ends the step, which saves one full-context call.
+- Prompts: fixed instructions first, company facts last.
+
+**Speed**
+- All tool calls of one turn run at the same time; results are handled in call order, so replays are exact.
+- Rows with the same website are merged right after identity, so signals are researched once (Razorpay).
+- HTML and PDF parsing runs in a thread. One `httpx.AsyncClient` serves Gemini, Tavily and page reads.
+- `tavily-python` is gone (it was one POST request). The SDK does the retries; we only retry a connection
+  that drops mid-reply, which the SDK does not.
+
+**Quality**
+- Thinking: low for identity, medium for signals. Low for both was cheaper but made Synopsys Hot twice, from
+  the date of an article retelling a deal that closed in July 2025.
+- `pipeline/dates.py`: if only the publication date supports an event date inside the window, the event is
+  kept as undated and the agent is asked once to check it against the other pages it read. A hard rule was
+  tested offline and rejected: it also dropped real same-day news (Razorpay went from Hot to Warm).
+- Opening signal searches name the company with its website, `Mercury (mercury.com)`, to avoid namesakes.
+- Evidence is verified once, when recorded. Stopping at a limit without recording can no longer be Cold.
+- A customer link is one thing now: `CrmMatch.proof`. `Link` and `Identity.link` are gone.
+
+**Code layout changes:** `context.py` (what a run shares), `agent/excerpt.py`, `pipeline/dates.py`;
+`Toolbox` with `IdentityTools` and `SignalTools`; `Pipeline` class in `runner.py`; `factory.open_clients()`.
+Tests: `fakes.py` is the offline world, `test_pipeline.py` covers whole runs.
+
+**Measured (live, gemini-3.8-flash, all 10 companies)**
+- Two trial runs: 10/10 and 10/10 against the labels, 552k and 559k tokens. Final run `runs/opt`: 9/10, 641k
+  tokens, $0.84 ($1.30 without the cache discount), 2.5 minutes with 5 companies at a time. v2 was 1.55M
+  tokens and $2.78 at the same prices (its cached tokens were not recorded).
+- The trials ran before identity's share went from 4 to 3 searches and before old dates stopped being
+  questioned; the final run includes both.
+- The miss is C09 Synopsys: Hot by rule 6 from two real weak signals (sale of its ARC processor business,
+  2026-06-02; an Ethics & Compliance director opening, 2026-03-09). Not tuned away. Open question for the
+  user: is the label out of date, or is "2 weak signals in different areas = Hot" too generous?
+- Time per company fell only a little (661 s in total for v2, 544 s now): thinking takes most of it. The
+  default is now 8 companies at a time; trials ran 20 at once without rate-limit errors.
+
+**Rules for this branch**
+- v1 and v2 cannot be replayed here (the prompts changed); they replay on `main`.
+- Runs vary: judge a prompt or thinking change on several live runs, never on one, and never tune to a label.
+- `make run` names the run `v2` and overwrites `ravi_kasaudhan/results.xlsx`, the submitted file. Use
+  `--run opt` or another name.
+- Hold the Mac awake for live runs (`caffeinate -i`): idle sleep cuts the connections.

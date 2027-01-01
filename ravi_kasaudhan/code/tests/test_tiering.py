@@ -1,7 +1,7 @@
 from datetime import date
 
 from lead_agent.pipeline.tiering import EVENT_KINDS, decide_tier
-from lead_agent.prompts import load_prompt
+from lead_agent.prompts import FOLDER
 from lead_agent.schemas import (
     Claim,
     ClaimKind,
@@ -10,7 +10,6 @@ from lead_agent.schemas import (
     Entity,
     EventKind,
     Identity,
-    Link,
     Relation,
     Tier,
 )
@@ -48,8 +47,8 @@ def claim(
 ENTITY = Entity(official_domain="acme.com")
 
 
-def identity(*matches: CrmMatch, **changes) -> Identity:
-    return Identity(entity=ENTITY, matches=list(matches), **changes)
+def identity(*matches: CrmMatch) -> Identity:
+    return Identity(entity=ENTITY, matches=list(matches))
 
 
 def tier(identity_: Identity, claims: list[Claim], open_issue: str | None = None) -> Tier:
@@ -68,9 +67,9 @@ def test_customer_is_disqualified_whatever_the_signals():
 
 
 def test_verified_link_to_a_customer_disqualifies_and_cites_both():
-    match = CrmMatch(account=account("Customer", "Globex Inc"), relation=Relation.PARENT)
-    link = Link(match=match, claim=claim(ClaimKind.LINK, day=date(2019, 1, 1)))
-    decision = decide_tier("C1", identity(match, link=link), [], None)
+    proof = claim(ClaimKind.LINK, day=date(2019, 1, 1))
+    match = CrmMatch(account=account("Customer", "Globex Inc"), relation=Relation.PARENT, proof=proof)
+    decision = decide_tier("C1", identity(match), [], None)
     assert decision.tier == Tier.DISQUALIFIED and len(decision.claims) == 2
 
 
@@ -130,33 +129,7 @@ def test_churned_customer_is_a_prospect_with_a_win_back_note():
 
 
 def test_every_event_kind_has_an_area_a_strength_and_a_meaning_in_the_prompt():
-    prompt = load_prompt(
-        "signals",
-        name="",
-        country="",
-        domain="",
-        former_names="",
-        parent="",
-        subsidiaries="",
-        window_start="",
-        run_date="",
-        baseline_results="",
-    )
+    prompt = (FOLDER / "signals.md").read_text()
     assert set(EVENT_KINDS) == set(EventKind)
     for kind in EventKind:
         assert f"- {kind}: " in prompt
-
-
-def test_a_verified_acquisition_of_a_customer_disqualifies():
-    from lead_agent.pipeline.runner import acquired_customer
-
-    deal = claim(ClaimKind.CONTEXT, "acquisition_completed", day=date(2025, 5, 18))
-    deal = deal.model_copy(
-        update={"quote": "Acme Corp has completed its acquisition of Globex Holdings Inc today."}
-    )
-    globex = account("Customer", name="Globex Holdings Inc").model_copy(update={"domain": "globex.com"})
-    link = acquired_customer([deal], [globex], "Acme")
-
-    assert link.match.account.account_name == "Globex Holdings Inc"
-    assert tier(identity(link=link), [claim(SIGNAL)]) == Tier.DISQUALIFIED
-    assert acquired_customer([claim(SIGNAL, "deal_announced")], [globex], "Acme") is None

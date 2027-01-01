@@ -2,6 +2,21 @@
 
 All numbers and examples are real, from the official runs on 2026-12-11 (run date pinned to 2026-12-10).
 
+> **On the `optimization` branch** the idea and the tier rules are the same, but some steps below differ:
+>
+> | Below (submitted version) | On this branch |
+> |---|---|
+> | 14 searches, 12 page reads | 10 and 10, including the ones code runs; step 1 may use 3 of each |
+> | one conversation; step 1's text is removed before step 2 | two separate conversations; step 2 starts from a few facts code writes |
+> | pages read in 8,000-character chunks (`offset`) | a page over 5,000 characters is cut to its opening and its most relevant paragraphs; quotes are still checked on the full page |
+> | 5 tools in both steps, ended by `finish` | 3 tools per step; recording the answer ends the step |
+> | tools run one after the other | all tools of one turn run at the same time |
+> | every event is verified twice | verified once, when the AI records it |
+> | duplicate rows are merged at the end | merged right after identity, so Razorpay's signals are researched once |
+> | the event date is only checked against the window | if only the article's own date supports it, the AI is asked once to check it against the other pages |
+> | the AI's default thinking everywhere | low for identity, medium for signals |
+> | `Mercury acquisition merger acquires` | `Mercury (mercury.com) acquisition merger acquires` |
+
 ---
 
 ## 1. The job

@@ -13,6 +13,7 @@ from lead_agent.schemas import (
     Claim,
     ClaimKind,
     CrmAccount,
+    CrmMatch,
     CrmStatus,
     EventKind,
     Identity,
@@ -34,6 +35,8 @@ EVENT_KINDS: dict[EventKind, tuple[SignalType, bool]] = {
     EventKind.DEAL_ANNOUNCED: (MA, False),
     EventKind.DIVESTITURE: (MA, False),
 }
+STRONG_KINDS = [kind for kind, (_, strong) in EVENT_KINDS.items() if strong]
+
 # Government websites (sec.gov, sebi.gov.in, gov.uk, gouv.fr, europa.eu ...) are primary sources.
 GOVERNMENT_SITE = re.compile(r"((^|\.)(gov|gouv|gob|go)(\.[a-z]{2})?|(^|\.)europa\.eu)$")
 # Sources trusted on their own for a strong signal: regulators and stock exchanges outside .gov, and
@@ -61,34 +64,18 @@ class Decision:
 def decide_tier(company_id: str, identity: Identity, claims: list[Claim], open_issue: str | None) -> Decision:
     """`open_issue` says why the research cannot prove 'nothing found' (None if it can).
     Only research without an open issue can make a company Cold."""
-    decision = identity_decision(company_id, identity) or signal_decision(
+    return identity_decision(company_id, identity) or signal_decision(
         company_id, identity, claims, open_issue
     )
-    if decision.tier == Tier.COLD and not decision.claims:
-        return Decision(Tier.NEEDS_REVIEW, "No verifiable evidence found.", [])
-    return decision
 
 
 def identity_decision(company_id: str, identity: Identity) -> Decision | None:
     """Rules 1 and 5: decided by who the company is, before any signal research.
     None means identity is settled and signal research should run."""
-    customers = [m for m in identity.matches if m.account.status == CrmStatus.CUSTOMER]
-    for match in customers:
-        if match.relation == Relation.SELF:
-            account = match.account
-            return Decision(
-                Tier.DISQUALIFIED,
-                f"Existing customer: {account.account_name} is a Customer in our CRM.",
-                [crm_claim(company_id, account)],
-            )
-    if identity.link:
-        account = identity.link.match.account
-        relation = identity.link.match.relation.value.replace("_", " ")
-        return Decision(
-            Tier.DISQUALIFIED,
-            f"Linked to existing customer {account.account_name} ({relation}).",
-            [crm_claim(company_id, account), identity.link.claim],
-        )
+    customers = [match for match in identity.matches if match.account.status == CrmStatus.CUSTOMER]
+    certain = [match for match in customers if match.is_certain]
+    if certain:
+        return disqualified(company_id, min(certain, key=lambda match: match.relation != Relation.SELF))
 
     own = own_crm_claims(company_id, identity)
     if identity.entity is None:
@@ -97,52 +84,65 @@ def identity_decision(company_id: str, identity: Identity) -> Decision | None:
         return Decision(Tier.NEEDS_REVIEW, "Ambiguous name: could not tell which company is meant.", own)
     if customers:
         account = customers[0].account
-        return Decision(
-            Tier.NEEDS_REVIEW,
-            f"Possible link to existing customer {account.account_name} could not be verified.",
-            [crm_claim(company_id, account)],
-        )
+        reason = f"Possible link to existing customer {account.account_name} could not be verified."
+        return Decision(Tier.NEEDS_REVIEW, reason, [crm_claim(company_id, account)])
     return None
+
+
+def disqualified(company_id: str, match: CrmMatch) -> Decision:
+    name, claims = match.account.account_name, [crm_claim(company_id, match.account)]
+    if match.proof is None:
+        reason = f"Existing customer: {name} is a Customer in our CRM."
+        return Decision(Tier.DISQUALIFIED, reason, claims)
+    reason = f"Linked to existing customer {name} ({match.relation.replace('_', ' ')})."
+    return Decision(Tier.DISQUALIFIED, reason, [*claims, match.proof])
 
 
 def signal_decision(
     company_id: str, identity: Identity, claims: list[Claim], open_issue: str | None
 ) -> Decision:
     """Rules 6 to 9: decided by the verified events."""
-    signals = of_kind(claims, ClaimKind.SIGNAL)
-    undated = of_kind(claims, ClaimKind.UNDATED)
-    latest_context = sorted(of_kind(claims, ClaimKind.CONTEXT), key=lambda c: c.event_date)[-1:]
     own = own_crm_claims(company_id, identity)
-
-    own_domain = entity_domain(identity.entity)
-    strong = [c for c in signals if is_strong(c) and is_confirmed(c, signals, own_domain)]
-    weak_areas = {area(c) for c in signals if c not in strong}
-    single_source = [c for c in signals if is_strong(c) and c not in strong]
-    if strong or len(weak_areas) >= 2:
-        decision = Decision(Tier.HOT, f"Recent signals: {describe(signals)}.", signals)
-    elif single_source:
-        reason = f"Strong signal from one less-known source, so not Hot until confirmed: {describe(signals)}."
-        decision = Decision(Tier.WARM, reason, signals)
-    elif signals:
-        decision = Decision(Tier.WARM, f"Weak signals only: {describe(signals)}.", signals)
-    elif undated:
-        decision = Decision(
-            Tier.NEEDS_REVIEW, f"Found {describe(undated)}; the date is not on the page.", undated + own
-        )
-    elif open_issue is None:
-        reason = "No regulatory, hiring or M&A event in the last 12 months."
-        if latest_context:
-            reason += f" Most recent found: {describe(latest_context)}."
-        decision = Decision(Tier.COLD, reason, own + latest_context)
+    if signals := of_kind(claims, ClaimKind.SIGNAL):
+        decision = hot_or_warm(signals, entity_domain(identity.entity))
     else:
-        decision = Decision(
-            Tier.NEEDS_REVIEW, f"No recent signal found, but {open_issue}.", own + latest_context
-        )
+        decision = cold_or_review(claims, own, open_issue)
 
     if any(account.status == CrmStatus.CHURNED for account in own_accounts(identity)):
         decision.reason += " Churned customer: a win-back opportunity."
-        decision.claims += [c for c in own if c not in decision.claims]
+        decision.claims += [claim for claim in own if claim not in decision.claims]
     return decision
+
+
+def hot_or_warm(signals: list[Claim], own_domain: str | None) -> Decision:
+    """Rules 6 and 7. A strong signal that nothing confirms counts as a weak one."""
+    confirmed = [claim for claim in signals if is_strong(claim) and is_confirmed(claim, signals, own_domain)]
+    weak_areas = {area(claim) for claim in signals if claim not in confirmed}
+    events = describe(signals)
+    if confirmed or len(weak_areas) >= 2:
+        return Decision(Tier.HOT, f"Recent signals: {events}.", signals)
+    if any(is_strong(claim) for claim in signals):
+        reason = f"Strong signal from one less-known source, so not Hot until confirmed: {events}."
+        return Decision(Tier.WARM, reason, signals)
+    return Decision(Tier.WARM, f"Weak signals only: {events}.", signals)
+
+
+def cold_or_review(claims: list[Claim], own: list[Claim], open_issue: str | None) -> Decision:
+    """Rules 8 and 9, when no recent event was verified."""
+    if undated := of_kind(claims, ClaimKind.UNDATED):
+        reason = f"Found {describe(undated)}; the date is not on the page."
+        return Decision(Tier.NEEDS_REVIEW, reason, undated + own)
+
+    latest = sorted(of_kind(claims, ClaimKind.CONTEXT), key=lambda claim: claim.event_date)[-1:]
+    cited = own + latest
+    if open_issue:
+        return Decision(Tier.NEEDS_REVIEW, f"No recent signal found, but {open_issue}.", cited)
+    if not cited:  # every tier must cite something
+        return Decision(Tier.NEEDS_REVIEW, "No verifiable evidence found.", [])
+    reason = "No regulatory, hiring or M&A event in the last 12 months."
+    if latest:
+        reason += f" Most recent found: {describe(latest)}."
+    return Decision(Tier.COLD, reason, cited)
 
 
 def is_confirmed(claim: Claim, signals: list[Claim], own_domain: str | None) -> bool:

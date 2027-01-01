@@ -2,17 +2,28 @@
 
 from datetime import date
 from pathlib import Path
+from typing import Literal, NamedTuple
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+Thinking = Literal["low", "medium", "high"]
 ROOT = Path(__file__).resolve().parents[2]
 
-# USD per 1M tokens (input, output incl. thinking), Gemini standard tier, as of December 2026.
-# Google doubles the 3.8 Flash price from 1 January 2027 (to 1.50, 7.50): update this table then.
+
+class Price(NamedTuple):
+    """USD per 1M tokens. `cached` is for input Gemini has just seen at the start of an earlier call;
+    `output` includes thinking."""
+
+    input: float
+    cached: float
+    output: float
+
+
+# Gemini standard tier, as of January 2027.
 PRICES = {
-    "gemini-3.5-flash-lite": (0.30, 2.50),
-    "gemini-3.8-flash": (0.75, 3.75),
+    "gemini-3.5-flash-lite": Price(0.30, 0.03, 2.50),
+    "gemini-3.8-flash": Price(1.50, 0.15, 7.50),
 }
 
 
@@ -22,25 +33,27 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     tavily_api_key: str = ""
     model: str = "gemini-3.8-flash"
-    # None keeps the model default. Google advises against low temperatures on Gemini 3 models
-    # (they can loop); reproducibility comes from the LLM cache instead.
-    temperature: float | None = None
+    # How long the model thinks. Identity is mostly looking things up; judging events and their dates is
+    # not, and with "low" it dated old events by the article that retold them.
+    thinking_identity: Thinking = "low"
+    thinking_signals: Thinking = "medium"
 
     # Pinned so every run is reproducible; override with --run-date.
     run_date: date = date(2026, 12, 10)
 
-    # Companies researched at the same time. Retries absorb occasional rate limits; lower it if they persist.
-    max_concurrent_companies: int = 5
-    max_searches: int = 14
-    # v2 fix: identity research may use at most this many of the searches (2 of them run by code), so
-    # it can never starve the signal research. In v1, Mercury spent 10 of 14 on identity.
-    max_identity_searches: int = 6
-    max_pages: int = 12
-    max_turns_per_phase: int = 15
-    max_tokens: int = 400_000
-    max_seconds_per_company: int = 300
-    page_chunk_chars: int = 8_000
+    # Limits per company. Searches include the ones code runs (2 in step 1, 3 in step 2).
+    max_searches: int = 10
+    max_pages: int = 10
+    # Step 1 may use at most this many of each, so identity can never starve the signal research, even
+    # when two rows turn out to be one company and both ran step 1.
+    max_identity_share: int = 3
+    max_turns_per_step: int = 12
+    max_tokens: int = 250_000
+    max_seconds_per_step: int = 180
+    max_concurrent_companies: int = 8
+
     search_results: int = 5
+    page_chars: int = 5_000  # a longer page is cut to its most relevant parts
 
     data_dir: Path = ROOT / "data"
     cache_dir: Path = ROOT / "cache"
@@ -61,9 +74,12 @@ class Settings(BaseSettings):
         """The day 12 months before the run date (signals must happen on or after it)."""
         return one_year_before(self.run_date)
 
-    def cost_usd(self, input_tokens: int, output_tokens: int) -> float:
-        input_price, output_price = PRICES[self.model]
-        return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    def cost_usd(self, input_tokens: int, cached_tokens: int, output_tokens: int) -> float:
+        """`cached_tokens` is the part of `input_tokens` billed at the cached rate."""
+        price = PRICES[self.model]
+        fresh_tokens = input_tokens - cached_tokens
+        total = fresh_tokens * price.input + cached_tokens * price.cached + output_tokens * price.output
+        return total / 1_000_000
 
 
 def one_year_before(day: date) -> date:

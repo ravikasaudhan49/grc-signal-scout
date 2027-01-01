@@ -26,14 +26,19 @@ This creates `.venv`, installs the package, researches all 10 companies and writ
 - `../results.xlsx`: the deliverable (Leads, Claims, Eval, Trace)
 - `runs/v2/`: the same results.xlsx, `tiers.json`, and `log.jsonl` with every agent step
 
-A full run takes about 5 minutes (5 companies in parallel) and costs about $1 on `gemini-3.8-flash`.
+A full run takes 2 to 3 minutes and costs about $0.80 on `gemini-3.8-flash` (January 2027 prices), with
+up to 8 companies in parallel. Each company gets at most 10 searches and 10 page reads.
 Results come from the live web, so a fresh run can differ from the submitted one.
+
+To try it without replacing the submitted `../results.xlsx`, use another run name:
+`.venv/bin/lead-agent --run opt`.
 
 ## Other commands
 
 ```bash
 make test                                    # offline tests, no API calls
 make eval                                    # v1 and v2 against my hand labels
+.venv/bin/python -m lead_agent.evaluate v2 opt       # any two runs
 .venv/bin/lead-agent --run dev --companies C01,C08   # a subset, as a test run
 .venv/bin/lead-agent --run dev --run-date 2026-12-10 # pin a different run date
 make zip                                     # builds ../../ravi_kasaudhan.zip
@@ -51,10 +56,11 @@ make zip                                     # builds ../../ravi_kasaudhan.zip
 
 ```
 src/lead_agent/
-  agent/        the agent loop and its five tools
+  agent/        the agent loop, its tools for each step, and the page excerpts it reads
   prompts/      every instruction to the model, as markdown files
-  pipeline/     inputs, CRM matching, quote verification, tier rules, orchestration
+  pipeline/     inputs, CRM matching, quote and date checks, tier rules, orchestration
   clients/      Gemini, Tavily, page fetcher (HTML and PDF)
+  context.py    what every part of a run shares
   safety.py     scanner for injected instructions
   report.py     fills data/results_template.xlsx
   evaluate.py   compares runs with eval/my_labels.csv

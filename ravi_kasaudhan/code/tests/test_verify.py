@@ -4,7 +4,7 @@ import pytest
 
 from lead_agent.config import Settings
 from lead_agent.pipeline.verify import Rejected, find_quote, verify_evidence, verify_link
-from lead_agent.schemas import ClaimKind, CrmAccount, CrmMatch, CustomerLink, Entity, Evidence, Page, Relation
+from lead_agent.schemas import ClaimKind, CustomerLink, Evidence, Page
 
 SETTINGS = Settings(run_date=date(2026, 12, 10))
 URL = "https://news.example/acme"
@@ -55,7 +55,7 @@ def test_date_decides_the_kind():
         ({"quote": "The regulator fined Acme Ltd"}, "shorter than 8 words"),
         ({"url": "https://never-read.example"}, "not read"),
         ({"url": "https://broken.example"}, "could not be read"),
-        ({"event_date": date(2027, 1, 1)}, "after the run date"),
+        ({"event_date": date(2027, 1, 1)}, "after today"),
     ],
 )
 def test_rejects_bad_evidence(changes, problem):
@@ -68,40 +68,13 @@ def test_rejects_a_page_about_another_company():
         verify_evidence(evidence(), "C1", ["Initech"], PAGES, SETTINGS)
 
 
-GLOBEX = CrmAccount(
-    account_name="Globex Inc",
-    domain="globex.com",
-    status="Customer",
-    employees=10,
-    last_activity_date=date(2026, 9, 1),
-    notes="",
-    quote="Globex Inc,globex.com,Customer,10,2026-09-01",
-)
-LINK = Entity(
-    official_domain="acme.com",
-    parent="Globex",
-    customer_link=CustomerLink(
-        customer="Globex Inc",
-        url=URL,
-        quote="Acme Ltd was formerly known as Old Acme and renamed in 2019 after Globex bought it.",
-        event_date=date(2019, 5, 1),
-    ),
-)
-PARENT = CrmMatch(account=GLOBEX, relation=Relation.PARENT)
-
-
-def test_link_has_no_time_window_and_may_be_undated():
-    claim = verify_link(LINK, "C1", ["Acme"], PARENT, PAGES)
+def test_link_has_no_time_window_and_its_page_must_name_the_customer():
+    quote = "Acme Ltd was formerly known as Old Acme and renamed in 2019 after Globex bought it."
+    link = CustomerLink(customer="Globex Inc", url=URL, quote=quote, event_date=date(2019, 5, 1))
+    claim = verify_link(link, "C1", ["Acme"], PAGES)
     assert claim.kind == ClaimKind.LINK and claim.event_date == date(2019, 5, 1)
-    undated = LINK.model_copy(
-        update={"customer_link": LINK.customer_link.model_copy(update={"event_date": None})}
-    )
-    assert verify_link(undated, "C1", ["Acme"], PARENT, PAGES).event_date is None
 
-
-def test_link_needs_evidence_and_a_page_naming_the_customer():
-    with pytest.raises(Rejected, match="no link evidence"):
-        verify_link(Entity(official_domain="acme.com", parent="Globex"), "C1", ["Acme"], PARENT, PAGES)
-    other = GLOBEX.model_copy(update={"account_name": "Initech Ltd"})
+    undated = link.model_copy(update={"event_date": None})
+    assert verify_link(undated, "C1", ["Acme"], PAGES).event_date is None
     with pytest.raises(Rejected, match="does not name Initech"):
-        verify_link(LINK, "C1", ["Acme"], CrmMatch(account=other, relation=Relation.PARENT), PAGES)
+        verify_link(link.model_copy(update={"customer": "Initech"}), "C1", ["Acme"], PAGES)

@@ -1,4 +1,4 @@
-"""Data shapes shared across the pipeline."""
+"""Data shapes shared across the pipeline. Field descriptions are also what the agent sees in its tools."""
 
 from datetime import date
 from enum import StrEnum
@@ -43,7 +43,7 @@ class ClaimKind(StrEnum):
     SIGNAL = "signal"  # verified, inside the 12-month window: can raise a tier
     CONTEXT = "context"  # verified, older than the window: citable, never raises a tier
     UNDATED = "undated"  # verified except the date: blocks Cold
-    LINK = "link"  # verified rename / parent / subsidiary link
+    LINK = "link"  # verified link to a customer
     CRM = "crm"  # a fact from the CRM export
 
 
@@ -75,20 +75,6 @@ class CrmAccount(BaseModel):
     quote: str  # the raw CSV row up to last_activity_date; never includes notes
 
 
-class CrmMatch(BaseModel):
-    account: CrmAccount
-    relation: Relation
-
-
-class Purpose(StrEnum):
-    """Why a search was made. Code uses it to check that every signal area was searched."""
-
-    IDENTITY = "identity"
-    REGULATORY = "regulatory"
-    HIRING = "hiring"
-    MA = "ma"
-
-
 class SearchResult(BaseModel):
     title: str
     url: str
@@ -103,45 +89,39 @@ class Page(BaseModel):
 
 
 class CustomerLink(BaseModel):
-    """Evidence that the company is linked to one of our customers (unverified until checked)."""
+    """The agent's evidence that the company is linked to one of our customers."""
 
-    customer: str = Field(description="Name of the customer, as given in a note_from_code")
-    url: str = Field(description="URL of a page you read that states the link")
-    quote: str = Field(description="Exact quote from that page stating the link, at least 8 words")
-    event_date: date | None = Field(
-        None, description="When the link happened (rename, acquisition); null if the page does not say"
-    )
+    customer: str = Field(description="The customer, as named in the note_from_code")
+    url: str = Field(description="A page you read that states the link")
+    quote: str = Field(description="Exact sentence from that page stating the link, 8+ words")
+    event_date: date | None = Field(None, description="When the rename or acquisition happened, if stated")
 
 
 class Entity(BaseModel):
-    """What the agent found out about a company's identity (unverified until checked)."""
+    """Who the company is, according to the agent."""
 
     official_domain: str | None = Field(None, description="Official website domain, e.g. example.com")
     legal_names: list[str] = Field([], description="Current legal or registered names")
-    former_names: list[str] = Field([], description="Names the company used before a rename")
-    parent: str | None = Field(None, description="Parent company that owns it, if any")
+    former_names: list[str] = Field([], description="Names used before a rename")
+    parent: str | None = Field(None, description="Company that owns it")
     subsidiaries: list[str] = Field([], description="Notable companies it owns")
-    ambiguous: bool = Field(False, description="True only if you still cannot tell which company is meant")
-    customer_link: CustomerLink | None = Field(
-        None, description="Only if the company is linked to one of our customers: the evidence for it"
-    )
+    ambiguous: bool = Field(False, description="True only if you cannot tell which company is meant")
+    customer_link: CustomerLink | None = Field(None, description="Only if it is linked to a customer of ours")
 
 
 class Evidence(BaseModel):
     """One event the agent found on a page. A candidate until code verifies it."""
 
-    url: str = Field(description="URL of the page you read with read_page")
-    quote: str = Field(
-        description="Exact quote from the page, at least 8 words, copied character for character"
-    )
-    event_date: date | None = Field(
-        None, description="When the event happened (not the article date); null if unknown"
-    )
+    url: str = Field(description="The page you read")
+    quote: str = Field(description="Exact sentence from that page stating the event, 8+ words")
+    event_date: date | None = Field(None, description="When it happened; null if the page does not say")
     event_kind: EventKind
-    summary: str = Field(description="One plain sentence saying what happened")
+    summary: str = Field(description="One plain sentence: what happened")
 
 
 class Claim(BaseModel):
+    """A fact that passed every check and may be cited in the results."""
+
     company_id: str
     kind: ClaimKind
     claim: str
@@ -151,11 +131,16 @@ class Claim(BaseModel):
     event_kind: EventKind | None = None
 
 
-class Link(BaseModel):
-    """A verified link from the company to a customer account (rename, parent or subsidiary)."""
+class CrmMatch(BaseModel):
+    """A CRM account related to the company. An indirect relation needs proof from a web page."""
 
-    match: CrmMatch
-    claim: Claim
+    account: CrmAccount
+    relation: Relation
+    proof: Claim | None = None
+
+    @property
+    def is_certain(self) -> bool:
+        return self.relation == Relation.SELF or self.proof is not None
 
 
 class Identity(BaseModel):
@@ -163,4 +148,3 @@ class Identity(BaseModel):
 
     entity: Entity | None = None
     matches: list[CrmMatch] = []
-    link: Link | None = None
