@@ -420,15 +420,15 @@ tier rules (section 7) are unchanged, except that a doubtful event date is now q
 **Quality**
 - Thinking: low for identity, medium for signals. Low for both was cheaper but made Synopsys Hot twice, from
   the date of an article retelling a deal that closed in July 2025.
-- `pipeline/dates.py`: if only the publication date supports an event date inside the window, the event is
+- `states_date` in `verify.py`: if only the publication date supports an event date inside the window, the event is
   kept as undated and the agent is asked once to check it against the other pages it read. A hard rule was
   tested offline and rejected: it also dropped real same-day news (Razorpay went from Hot to Warm).
 - Opening signal searches name the company with its website, `Mercury (mercury.com)`, to avoid namesakes.
 - Evidence is verified once, when recorded. Stopping at a limit without recording can no longer be Cold.
 - A customer link is one thing now: `CrmMatch.proof`. `Link` and `Identity.link` are gone.
 
-**Code layout changes:** `context.py` (what a run shares), `agent/excerpt.py`, `pipeline/dates.py`;
-`Toolbox` with `IdentityTools` and `SignalTools`; `Pipeline` class in `runner.py`; `factory.open_clients()`.
+**Code layout changes:** `context.py` (what a run shares, and `open_clients()`; replaces `factory.py`) and
+`agent/excerpt.py`; `Toolbox` with `IdentityTools` and `SignalTools`; `Pipeline` class in `runner.py`.
 Tests: `fakes.py` is the offline world, `test_pipeline.py` covers whole runs.
 
 **Measured (live, gemini-3.8-flash, all 10 companies)**

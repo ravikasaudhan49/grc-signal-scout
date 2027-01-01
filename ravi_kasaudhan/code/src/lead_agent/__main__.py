@@ -8,8 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from lead_agent.config import Settings
-from lead_agent.context import RunContext
-from lead_agent.factory import open_clients
+from lead_agent.context import RunContext, open_clients
 from lead_agent.pipeline.inputs import load_companies, load_crm, load_labels, load_tiers
 from lead_agent.pipeline.normalise import group_companies
 from lead_agent.pipeline.runner import Pipeline, Research

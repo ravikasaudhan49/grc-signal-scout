@@ -1,13 +1,23 @@
-"""What every part of a run shares, passed around as one object."""
+"""What every part of a run shares, passed around as one object, and how its clients are opened.
 
+The only place that knows which providers we use.
+"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from lead_agent.clients.fetcher import Fetcher
-from lead_agent.clients.llm import LLMClient
-from lead_agent.clients.search import SearchClient
+import httpx
+
+from lead_agent.cache import Cache
+from lead_agent.clients.fetcher import Fetcher, WebFetcher
+from lead_agent.clients.llm import GeminiClient, LLMClient
+from lead_agent.clients.search import SearchClient, TavilySearch
 from lead_agent.config import Settings
 from lead_agent.schemas import CrmAccount, CrmStatus
 from lead_agent.tracing import RunLog
+
+HTTP_TIMEOUT_SECONDS = 20
 
 
 @dataclass(frozen=True)
@@ -27,3 +37,15 @@ class RunContext:
     @property
     def customers(self) -> list[CrmAccount]:
         return [account for account in self.accounts if account.status == CrmStatus.CUSTOMER]
+
+
+@asynccontextmanager
+async def open_clients(settings: Settings) -> AsyncIterator[Clients]:
+    cache = Cache(settings.cache_dir)
+    window = (settings.window_start, settings.run_date)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=HTTP_TIMEOUT_SECONDS) as http:
+        yield Clients(
+            llm=GeminiClient(http, settings.gemini_api_key, settings.model, cache),
+            search=TavilySearch(http, settings.tavily_api_key, cache, settings.search_results, window),
+            fetcher=WebFetcher(http, cache),
+        )

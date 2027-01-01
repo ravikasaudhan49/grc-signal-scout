@@ -60,7 +60,7 @@ src/lead_agent/
   prompts/      every instruction to the model, as markdown files
   pipeline/     inputs, CRM matching, quote and date checks, tier rules, orchestration
   clients/      Gemini, Tavily, page fetcher (HTML and PDF)
-  context.py    what every part of a run shares
+  context.py    what every part of a run shares, and how the clients are opened
   safety.py     scanner for injected instructions
   report.py     fills data/results_template.xlsx
   evaluate.py   compares runs with eval/my_labels.csv
