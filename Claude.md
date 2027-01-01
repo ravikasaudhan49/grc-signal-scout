@@ -6,6 +6,12 @@ compliance software. README.md says what it does and how to run it; this file ho
 It grew out of a take-home. That version is finished: never change `main`, the tag `submitted-2026-12-11`
 or the branch `optimization`. Nothing here has to follow the take-home's rules.
 
+## Layout
+
+`backend/` (Python package `app`, its tests and its own `.venv`) and `frontend/` (static files the backend
+serves) are separate folders; README.md lists what is inside. `.env`, `runs/` and `cache/` sit in the project
+folder. Paths start from `ROOT` in `backend/app/config.py`.
+
 ## Decisions
 
 - **Local only.** The server listens on 127.0.0.1 and refuses other host names. No login, no database.
@@ -13,7 +19,7 @@ or the branch `optimization`. Nothing here has to follow the take-home's rules.
   commit or push, search the changes for the real key values.
 - **`runs/` and `cache/` are never committed**, and the uploaded CRM is never written to disk.
 - **Plain HTML, CSS and JavaScript**, no build step. Page text is added as text, never as HTML.
-- **One event log per run.** `events.jsonl` is the live feed and the history; `web/activity.py` turns its
+- **One event log per run.** `events.jsonl` is the live feed and the history; `backend/app/api/activity.py` turns its
   events into plain words. A new kind of step needs a log line and one `case` there.
 - **The AI researches, code decides.** The AI never sets a tier. A claim counts only if its exact quote is on a
   page that was read. A wrong Hot is the worst mistake, so doubt becomes Needs review.
@@ -23,7 +29,7 @@ or the branch `optimization`. Nothing here has to follow the take-home's rules.
 - **Two separate conversations per company** (identity, then signals), each append-only so Gemini's cache
   discount applies. Limits per company: 10 searches, 10 pages.
 
-## Tier rules (`pipeline/tiering.py`, first match wins)
+## Tier rules (`backend/app/pipeline/tiering.py`, first match wins)
 
 1. Disqualified: a CRM customer, or linked to one by a verified quote of any age.
 2. Needs review: identity missing or ambiguous, or a possible customer link that could not be verified.

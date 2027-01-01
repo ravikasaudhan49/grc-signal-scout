@@ -13,7 +13,6 @@ __pycache__/
 *.egg-info/
 .DS_Store
 
-# Left over from the take-home on other branches
-ravi_kasaudhan/
-ravi_kasaudhan.zip
-video.mov
+# Large local files
+*.zip
+*.mov

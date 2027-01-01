@@ -70,7 +70,7 @@ is not charged, but it has lower limits and Google may use what you send to impr
 shows the paid price. If a free key hits its limits, set `MAX_CONCURRENT_COMPANIES=1` in `.env`.
 
 A company uses at most 10 Tavily searches (the free Tavily plan has 1,000 a month) and 10 pages. One run takes up to 50 companies and researches 8 at a time. Searches, pages and answers are kept for
-7 days, so repeating a run is almost free. Every limit is in `src/signal_scout/config.py`, and each can be set
+7 days, so repeating a run is almost free. Every limit is in `backend/app/config.py`, and each can be set
 in `.env` (for example `MAX_COMPANIES_PER_RUN=100`).
 
 ## What is saved
@@ -83,15 +83,24 @@ For your CRM, only the name and website of an account that matches a company or 
 ## The code
 
 ```
-src/signal_scout/
-  web/         the server, the runs, the live activity text, and the page in static/
-  pipeline/    the steps in code: read files, match the CRM, check quotes, decide the tier
-  agent/       the AI loop and its tools
-  clients/     Gemini, Tavily and page download
-  prompts/     what the AI is told
-  report.py    the Excel file
+backend/             Python, FastAPI
+  app/
+    main.py          starts the app
+    config.py        every setting and limit
+    api/             the web routes, the runs, and the live activity text
+    pipeline/        the steps in code: read files, match the CRM, check quotes, decide the tier
+    agent/           the AI loop and its tools
+    clients/         Gemini, Tavily and page download
+    prompts/         what the AI is told
+    report.py        the Excel file
+  tests/
+frontend/            the page: plain HTML, CSS and JavaScript, no build step
+examples/            two example files, and hand labels to compare with
+runs/, cache/        created when you use the app, never committed
 ```
 
+The browser only talks to the backend, and the backend also serves the page, so there is one thing to start.
+
 `make test` runs the tests, which need no keys and no network. After changing a prompt or a rule, run the
-example files and compare with the hand labels: `.venv/bin/python -m signal_scout.evaluate`. The examples were
-labelled for 10 December 2026, so start the app with `RUN_DATE=2026-12-10 make run` for that.
+example files and compare with the hand labels: `make evaluate`. The examples were labelled for 10 December
+2026, so start the app with `RUN_DATE=2026-12-10 make run` for that.
