@@ -61,13 +61,13 @@ async def test_every_area_is_searched_before_the_agent_starts(tmp_path):
     assert all("Acme (acme.com)" in query for query in context.clients.search.queries)  # no namesakes
 
 
-async def test_searches_over_budget_are_refused_without_counting_as_errors(tmp_path):
+async def test_searches_over_budget_are_refused(tmp_path):
     more = [call("web_search", query=f"Acme {n}", area="ma") for n in range(3)]
     context = run_context(tmp_path, [more, DONE])
     tools = await run_signals(context, searches=4)
 
     outputs = sent(context, 1)[1]
-    assert tools.trace.searches == 4 and tools.trace.errors == 0
+    assert tools.trace.searches == 4
     assert "No searches left" not in outputs[0] and "No searches left" in outputs[1]
     assert outputs[-1].endswith("Left: 0 searches, 6 page reads.")
 
@@ -95,8 +95,10 @@ async def test_bad_arguments_become_an_error_not_a_crash(tmp_path):
     context = run_context(tmp_path, [[call("read_page"), call("no_such_tool")], DONE])
     tools = await run_signals(context)
 
-    assert tools.trace.errors == 2
-    assert sent(context, 1)[1][0].startswith("error: invalid arguments: url")
+    bad_url, bad_tool = sent(context, 1)[1]
+    assert bad_url.startswith("error: invalid arguments: url")
+    assert bad_tool.startswith("error: ValueError: unknown tool")
+    assert tools.done  # it carried on
 
 
 async def test_rejected_events_keep_the_step_open_and_good_ones_are_kept(tmp_path):
@@ -175,4 +177,4 @@ async def test_a_date_only_the_publication_supports_is_questioned_once(tmp_path)
     insisted = await run_signals(context)
     assert "does not say this happened on 2026-06-15" in sent(context, 2)[1][0]
     assert [claim.kind for claim in insisted.claims.values()] == [ClaimKind.SIGNAL]
-    assert insisted.done and insisted.trace.errors == 0
+    assert insisted.done

@@ -44,5 +44,7 @@ function start() {
   show().catch((error) => main.replaceChildren(el("p", { class: "notice error" }, error.message)));
 }
 
+// The same address as the "New run" link, so clicking it here does not clear a half-filled form.
+if (!location.hash) history.replaceState(null, "", "#/");
 window.addEventListener("hashchange", start);
 start();

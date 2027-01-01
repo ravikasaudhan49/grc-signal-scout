@@ -111,18 +111,14 @@ class Pipeline:
                 async with asyncio.timeout(self.settings.max_seconds_per_step):
                     yield
             except Exception as error:
-                trace.errors += 1
                 self.log.write(trace.company_id, "failed", step=name, error=explain(error))
             trace.seconds += time.monotonic() - started
             self.log.write(trace.company_id, "end", step=name, cost_usd=self.cost(trace))
 
     def decide(self, research: Research) -> Decision:
-        trace, lead_id = research.trace, research.lead.company_id
+        lead_id = research.lead.company_id
         decision = decide_tier(lead_id, research.identity, research.claims, research.open_issue)
-        decision.claims = self.safe(decision.claims, trace)
-        if not decision.claims:
-            trace.errors += 1
-            self.log.write(lead_id, "nothing_to_cite")
+        decision.claims = self.safe(decision.claims, research.trace)
         return decision
 
     def conclude(self, research: Research, decision: Decision) -> Result:

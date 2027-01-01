@@ -82,7 +82,8 @@ export function companyRow(company) {
 
   function details() {
     const did = steps.map(({ text, detail }) => el("li", {}, text, detail && el("span", { class: "detail" }, detail)));
-    const research = el("section", {}, el("h3", { class: "label" }, "What the agent did"), el("ol", { class: "steps" }, did));
+    const title = el("h3", { class: "label" }, "What the agent did");
+    const research = el("section", {}, title, el("ol", { class: "steps" }, did));
     if (!result) return [research];
     return [el("section", {}, el("p", { class: "reason" }, result.reason), evidence()), research];
   }

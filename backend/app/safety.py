@@ -35,12 +35,11 @@ def find_injection(text: str) -> str | None:
 
 
 def drop_unsafe(claims: list[Claim], trace: Trace, log: RunLog) -> list[Claim]:
-    """Claims whose text or quote looks like an injection are dropped whole, counted and logged."""
+    """Claims whose text or quote looks like an injection are dropped whole and logged."""
     safe = []
     for claim in claims:
         phrase = find_injection(claim.claim) or find_injection(claim.quote)
         if phrase:
-            trace.errors += 1
             log.write(trace.company_id, "unsafe_claim_dropped", phrase=phrase, url=claim.url)
         else:
             safe.append(claim)

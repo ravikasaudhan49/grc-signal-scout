@@ -40,7 +40,7 @@ STRONG_KINDS = [kind for kind, (_, strong) in EVENT_KINDS.items() if strong]
 # Government websites (sec.gov, sebi.gov.in, gov.uk, gouv.fr, europa.eu ...) are primary sources.
 GOVERNMENT_SITE = re.compile(r"((^|\.)(gov|gouv|gob|go)(\.[a-z]{2})?|(^|\.)europa\.eu)$")
 # Sources trusted on their own for a strong signal: regulators and stock exchanges outside .gov, and
-# news outlets with their own newsrooms and editors, for the markets in our input (UK, US, India).
+# news outlets with their own newsrooms and editors, for the UK, the US and India.
 # A judgment about sources, never about companies; edit it to fit the markets you sell into.
 # fmt: off
 TRUSTED_SITES = {
@@ -70,7 +70,7 @@ def decide_tier(company_id: str, identity: Identity, claims: list[Claim], open_i
 
 
 def identity_decision(company_id: str, identity: Identity) -> Decision | None:
-    """Rules 1 and 5: decided by who the company is, before any signal research.
+    """Disqualified or Needs review: decided by who the company is, before any signal research.
     None means identity is settled and signal research should run."""
     customers = [match for match in identity.matches if match.account.status == CrmStatus.CUSTOMER]
     certain = [match for match in customers if match.is_certain]
@@ -101,7 +101,7 @@ def disqualified(company_id: str, match: CrmMatch) -> Decision:
 def signal_decision(
     company_id: str, identity: Identity, claims: list[Claim], open_issue: str | None
 ) -> Decision:
-    """Rules 6 to 9: decided by the verified events."""
+    """Every other tier: decided by the verified events."""
     own = own_crm_claims(company_id, identity)
     if signals := of_kind(claims, ClaimKind.SIGNAL):
         decision = hot_or_warm(signals, entity_domain(identity.entity))
@@ -115,7 +115,7 @@ def signal_decision(
 
 
 def hot_or_warm(signals: list[Claim], own_domain: str | None) -> Decision:
-    """Rules 6 and 7. A strong signal that nothing confirms counts as a weak one."""
+    """A strong signal that nothing confirms counts as a weak one."""
     confirmed = [claim for claim in signals if is_strong(claim) and is_confirmed(claim, signals, own_domain)]
     weak_areas = {area(claim) for claim in signals if claim not in confirmed}
     events = describe(signals)
@@ -128,7 +128,7 @@ def hot_or_warm(signals: list[Claim], own_domain: str | None) -> Decision:
 
 
 def cold_or_review(claims: list[Claim], own: list[Claim], open_issue: str | None) -> Decision:
-    """Rules 8 and 9, when no recent event was verified."""
+    """When no recent event was verified."""
     if undated := of_kind(claims, ClaimKind.UNDATED):
         reason = f"Found {describe(undated)}; the date is not on the page."
         return Decision(Tier.NEEDS_REVIEW, reason, undated + own)

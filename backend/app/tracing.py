@@ -18,7 +18,6 @@ class Trace:
     input_tokens: int = 0
     cached_tokens: int = 0  # the part of input_tokens Gemini billed at its cheaper cached rate
     output_tokens: int = 0
-    errors: int = 0
     seconds: float = 0.0
     urls_read: list[str] = field(default_factory=list)
 
@@ -44,7 +43,6 @@ class Trace:
         self.input_tokens += other.input_tokens
         self.cached_tokens += other.cached_tokens
         self.output_tokens += other.output_tokens
-        self.errors += other.errors
         self.seconds += other.seconds
         self.urls_read += [url for url in other.urls_read if url not in self.urls_read]
 

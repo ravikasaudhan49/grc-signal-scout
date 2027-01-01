@@ -47,7 +47,8 @@ def relation_to(account: CrmAccount, company_name: str, entity: Entity) -> Relat
 
 def is_same_account(name_or_domain: str, account: CrmAccount) -> bool:
     same_name = name_aliases(name_or_domain) & name_aliases(account.name)
-    return bool(same_name) or normalise_domain(name_or_domain) == normalise_domain(account.domain)
+    same_domain = account.domain and normalise_domain(name_or_domain) == normalise_domain(account.domain)
+    return bool(same_name or same_domain)
 
 
 def customers_named(text: str, customers: list[CrmAccount]) -> list[CrmAccount]:

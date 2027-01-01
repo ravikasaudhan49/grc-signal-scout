@@ -1,6 +1,7 @@
 """Name and domain normalisation, and grouping of rows that are the same company."""
 
 import re
+import unicodedata
 
 from app.schemas import Company, CrmAccount, Entity
 
@@ -10,11 +11,15 @@ LEGAL_SUFFIXES = {
     "limited", "llc", "ltd", "nv", "plc", "private", "pvt", "sa",
 }
 # fmt: on
+INITIALS_DOT = re.compile(r"(?<=\b[^\W\d_])\.(?=[^\W\d_]\b)")  # the dots inside "S.A." and "J.P. Morgan"
 
 
 def plain_words(text: str) -> str:
-    """'Acme, Inc. (UK)' -> 'acme inc uk': lowercase words only, so names can be found in any text."""
-    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+    """'Nestlé, S.A. (CH)' -> 'nestle sa ch': lowercase words without accents or punctuation, in any
+    alphabet, so a name is found however a page or a CRM writes it."""
+    letters = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(letter for letter in letters if not unicodedata.combining(letter))
+    return " ".join(re.findall(r"[^\W_]+", INITIALS_DOT.sub("", plain)))
 
 
 def normalise_name(name: str) -> str:

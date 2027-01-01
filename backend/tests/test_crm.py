@@ -1,7 +1,7 @@
 from fakes import account
 
 from app.pipeline.crm import crm_claim, customers_named, match_crm
-from app.pipeline.normalise import group_companies, name_aliases, normalise_name
+from app.pipeline.normalise import group_companies, mentions, name_aliases, normalise_name
 from app.schemas import Company, CustomerLink, Entity, Relation
 
 ACME = account("Acme Ltd", "acme.com")
@@ -16,6 +16,17 @@ def test_normalise_name_strips_legal_suffixes_and_brackets():
     assert normalise_name("Synopsys, Inc.") == "synopsys"
     assert normalise_name("Razorpay Software Pvt Ltd") == "razorpay software"
     assert name_aliases("Paytm (One 97 Communications)") == {"paytm", "one 97 communications"}
+
+
+def test_names_match_with_or_without_accents_and_in_any_alphabet():
+    assert normalise_name("Nestlé S.A.") == normalise_name("NESTLE SA") == "nestle"
+    assert mentions("Citroen was fined today.", "Citroën")
+    assert mentions("JP Morgan was fined today.", "J.P. Morgan")
+    japanese = [
+        Company(company_id="C1", name="トヨタ", country=""),
+        Company(company_id="C2", name="ソニー", country=""),
+    ]
+    assert len(group_companies(japanese, [])) == 2
 
 
 def test_domain_match_is_self():

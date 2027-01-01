@@ -148,8 +148,6 @@ class Toolbox:
                 output = self.show_results(search, results)
             case answer, _:
                 output = self.record(answer)
-        if output.startswith("error:"):
-            self.trace.errors += 1
         self.log.write(self.trace.company_id, "tool_result", tool=call.name, output=output[:300])
         return output
 
@@ -179,7 +177,6 @@ class Toolbox:
 
     def reject(self, reason: Rejected, url: str) -> str:
         """Logs evidence that failed a check, and tells the agent how to fix it."""
-        self.trace.errors += 1
         self.log.write(self.trace.company_id, "claim_rejected", reason=str(reason), url=url)
         return f"- {url}: {reason}. {reason.fix}."
 

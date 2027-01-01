@@ -26,7 +26,9 @@ export function runView(run, { onFinished }) {
   const numbers = el(
     "dl",
     { class: "numbers" },
-    [["Finished", done], ["Time", time], ["Cost", cost]].map(([label, value]) => el("div", {}, el("dt", {}, label), value)),
+    el("div", {}, el("dt", {}, "Finished"), done),
+    el("div", {}, el("dt", {}, "Time"), time),
+    el("div", {}, el("dt", {}, "Cost"), cost),
   );
   const problem = el("p", { class: "notice error", hidden: true });
   const filters = el("div", { class: "filters" });

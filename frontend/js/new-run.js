@@ -78,7 +78,11 @@ export function newRunView(missingKeys) {
         el("p", { class: "muted" }, "Existing customers, and companies linked to them, are skipped."),
         filePicker("crm", set("crm")),
         el("p", { class: "hint" }, "Columns: account name, status, domain. Status is Customer, Prospect or Churned."),
-        el("p", { class: "hint" }, "The file is not saved. Results only mention accounts that match. Other columns, such as notes, are ignored."),
+        el(
+          "p",
+          { class: "hint" },
+          "The file is not saved. Results only mention accounts that match. Other columns, such as notes, are ignored.",
+        ),
       ),
     ),
     el("div", { class: "start-bar" }, summary, startButton),
@@ -112,7 +116,12 @@ function companiesCard(onText) {
 function filePicker(name, onText) {
   const title = el("span", { class: "drop-title" }, "Drop a CSV here, or click to choose");
   const remove = el("button", { class: "link", type: "button", hidden: true, onclick: clear }, "Remove");
-  const input = el("input", { id: `file-${name}`, type: "file", accept: ".csv,text/csv", onchange: () => use(input.files[0]) });
+  const input = el("input", {
+    id: `file-${name}`,
+    type: "file",
+    accept: ".csv,text/csv",
+    onchange: () => use(input.files[0]),
+  });
   const box = el("label", { class: "drop", for: input.id }, input, title);
 
   async function use(file) {
