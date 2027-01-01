@@ -73,7 +73,10 @@ export function companyRow(company) {
     if (ended) return "Not finished";
     if (!steps.length) return "Waiting";
     const { text, detail } = steps.at(-1);
-    if (thinking) return ["Thinking", el("span", { class: "detail" }, `after ${text.toLowerCase()} ${detail}`)];
+    if (thinking) {
+      const after = `after ${text.toLowerCase()}${detail && `: ${detail}`}`;
+      return ["Thinking", el("span", { class: "detail" }, after)];
+    }
     return detail ? [text, el("span", { class: "detail" }, detail)] : text;
   }
 

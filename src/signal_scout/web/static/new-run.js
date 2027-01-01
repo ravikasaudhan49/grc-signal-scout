@@ -120,7 +120,7 @@ function filePicker(name, onText) {
     title.textContent = file.name;
     box.classList.add("filled");
     remove.hidden = false;
-    onText(await file.text());
+    onText(decode(await file.arrayBuffer()));
   }
 
   function clear() {
@@ -142,6 +142,15 @@ function filePicker(name, onText) {
     use(event.dataTransfer.files[0]);
   });
   return el("div", {}, box, remove);
+}
+
+/** CSV files are UTF-8, except for older Excel exports, which would show "Nestlé" as "Nestl?". */
+function decode(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 function namesToCsv(text) {

@@ -20,6 +20,13 @@ def test_headers_from_other_tools_are_understood():
     assert (account.domain, account.status) == ("https://acme.com", CrmStatus.CUSTOMER)
 
 
+def test_quotes_and_line_endings_of_any_kind():
+    for line_end in ("\n", "\r\n", "\r"):
+        rows = ["name,country", '"Apple, Inc.",USA', "Nestlé,Switzerland"]
+        companies = parse_companies(line_end.join(rows))
+        assert [company.name for company in companies] == ["Apple, Inc.", "Nestlé"]
+
+
 def test_the_crm_is_optional():
     assert parse_crm("") == []
 
@@ -29,6 +36,7 @@ def test_the_crm_is_optional():
     [
         (parse_companies, "", "is empty"),
         (parse_companies, "name\n", "no rows"),
+        (parse_companies, "PK\x03\x04 binary", "is an Excel workbook"),
         (parse_companies, "city\nParis", "needs a 'company name' column. It has: city"),
         (parse_companies, "name,country\n,France", "Row 1 of the companies file has no name"),
         (parse_crm, "name,website\nAcme,acme.com", "needs a 'status' column"),

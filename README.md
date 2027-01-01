@@ -4,7 +4,9 @@ Upload a list of companies and your CRM. An AI agent researches each company on 
 which ones to call first if you sell governance, risk and compliance software. You can watch it work, and
 every result comes with its evidence: what happened, when, and the exact quote on the page it came from.
 
-It runs on your own computer. There is no account, no database and no cloud part.
+It runs on your own computer. There is no account and no database.
+
+![Results: each company has a tier, the reason, and the evidence with exact quotes](docs/images/results.png)
 
 ## Start it
 
@@ -18,6 +20,22 @@ make run                # opens http://127.0.0.1:8000
 
 The keys are read from `.env` by the app on your computer. The page never sees them, and git ignores the file.
 
+## Use it
+
+**1. Add your files.** Drop in the two CSV files, or type company names. The page says what it found in them and
+what the run would cost. Nothing is spent until you press **Start research**.
+
+![The start page with both files added](docs/images/new-run.png)
+
+**2. Watch it work.** Each company shows what the agent is doing right now. Click one to see every search and
+page so far. A tier appears as soon as a company is done, and **Stop** ends the run but keeps what is finished.
+
+![A run in progress](docs/images/live.png)
+
+**3. Use the results.** Filter by tier and open a company to see why. Each source link opens the page at the
+quote, in browsers that support it. **Download Excel** gives you the same results as a workbook, and past runs
+stay in the sidebar.
+
 ## The two files
 
 | File | Columns | |
@@ -26,7 +44,7 @@ The keys are read from `.env` by the app on your computer. The page never sees t
 | CRM (optional) | `account name`, `status`, `domain` (optional but better) | status is Customer, Prospect or Churned |
 
 Common header names from other tools (`Account Name`, `Website`, `Type`...) work too. Other columns, such as
-notes, are ignored. There are two example files in `examples/`.
+notes, are ignored. Save an Excel workbook as CSV first. There are two example files in `examples/`.
 
 ## What the tiers mean
 
@@ -46,8 +64,12 @@ a page that tries to give the AI instructions cannot make a company Hot.
 
 ## Cost and limits
 
-About $0.09 of Gemini use per company, shown before you start, and at most 10 Tavily searches and 10 pages per
-company. One run takes up to 50 companies and researches 8 at a time. Searches, pages and answers are kept for
+With a paid Gemini key, a company costs about $0.09. Google also lists a
+[free tier](https://ai.google.dev/gemini-api/docs/pricing) for this model: a key from a project without billing
+is not charged, but it has lower limits and Google may use what you send to improve its products. The app always
+shows the paid price. If a free key hits its limits, set `MAX_CONCURRENT_COMPANIES=1` in `.env`.
+
+A company uses at most 10 Tavily searches (the free Tavily plan has 1,000 a month) and 10 pages. One run takes up to 50 companies and researches 8 at a time. Searches, pages and answers are kept for
 7 days, so repeating a run is almost free. Every limit is in `src/signal_scout/config.py`, and each can be set
 in `.env` (for example `MAX_COMPANIES_PER_RUN=100`).
 

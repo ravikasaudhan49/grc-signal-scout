@@ -71,8 +71,13 @@ def read_table(
     lines = text.lstrip("\ufeff").strip()
     if not lines:
         raise InputError(f"The {file} file is empty.")
+    if lines.startswith("PK"):  # how every .xlsx file begins
+        raise InputError(f"The {file} file is an Excel workbook. Please save it as CSV first.")
     delimiter = max(",;\t", key=lines.splitlines()[0].count)
-    header, *rows = csv.reader(io.StringIO(lines), delimiter=delimiter)
+    try:
+        header, *rows = csv.reader(io.StringIO(lines, newline=None), delimiter=delimiter)
+    except csv.Error as error:
+        raise InputError(f"The {file} file is not a valid CSV: {error}.") from error
     found = [plain_words(cell) for cell in header]
 
     places = {}
